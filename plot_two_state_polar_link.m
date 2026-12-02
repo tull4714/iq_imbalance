@@ -47,9 +47,9 @@ if exist(f_link, 'file')
     info.rawber = {'Uncoded (raw) BER',               true,  [1e-3 1]};
     info.evm    = {'EVM [%]',                         false, []};
     info.thr    = {'Throughput [info bits / symbol]', false, []};
-    fig_specs = {{'bler', 'ber', 'rawber'}, 'summary'; ...   % {한 그림에 묶을 지표들, 파일 이름}
-        {'evm'},                   'evm'; ...
-        {'thr'},                   'thr'};
+    fig_specs = {{'bler', 'ber', 'rawber'}, 'summary'};      % {한 그림에 묶을 지표들, 파일 이름}
+    % EVM / throughput 그림을 다시 그리려면 아래 두 줄을 fig_specs에 추가:
+    %   {'evm'}, 'evm';   {'thr'}, 'thr'
 
     for ic = 1:numel(channels)
         for ig = 1:size(fig_specs, 1)
@@ -76,7 +76,7 @@ if exist(f_link, 'file')
                             'LineWidth', lw, 'MarkerSize', ms, 'MarkerFaceColor', st{2}, 'DisplayName', st{1});
                         if ~first, set(h, 'HandleVisibility', 'off'); end      % 범례는 첫 변조만
                         pname = sprintf('%s_pred_%s_%s', key, s, tag);          % raw BER: 제안 기법의 이론 곡선
-                        if show_pred && any(strcmp(key, pred_keys)) && any(strcmp(s, pred_schemes)) && isfield(L, pname)
+                        if strcmp(key, 'rawber') && strcmp(s, 'prop') && isfield(L, pname)
                             hp = plot(ax, x, double(L.(pname)(:)), ':', 'Color', st{2}, ...
                                 'LineWidth', lw + 0.8, 'DisplayName', 'Theory (proposed)');
                             if ~first, set(hp, 'HandleVisibility', 'off'); end

@@ -3,6 +3,8 @@
 Two-state RF-feedback TX I/Q imbalance estimation and predistortion with 3GPP NR polar coding
 ==============================================================================================
 No LO frequency offset between the TX LO and the feedback LO is assumed.
+v5: link experiment with 256-QAM only, for R = A/E = 200/432 and 200/280 (LINK_E_LIST); estimation
+    experiment off (RUN_MSE = False). Output: two_state_polar_link_E432.mat, two_state_polar_link_E280.mat.
 
 Feedback observation (state k = 0, 1):
     [I~; Q~] = g_k * M_FB(eps_R, phi_R) R(theta0 + psi_k) M_TX(eps_T, phi_T) [I; Q] + noise
@@ -73,7 +75,7 @@ _NB_CACHE = os.path.isfile(globals().get('__file__', ''))   # numba cache only w
 # <tag>_isr_uncomp_db  : image-to-signal ratio without compensation [dB]        (n_x)
 # <tag>_mse_psi_prop   : MSE of the phase change psi estimated by 'prop' [deg^2] (n_x)
 #
-# ---- two_state_polar_link.mat (experiment 2) ----------------------------------------------------
+# ---- two_state_polar_link_E<E>.mat (experiment 2; v5: one file per E in LINK_E_LIST, 256-QAM only) ----------------------------------------------------
 # schemes, mod_list, channels : link schemes, modulation orders, channel names
 # fb_snr_link          : feedback SNR used for the estimation in the link [dB]
 # state_psi_nom, state_psi_err, state_gain_db, huang_p_phase_deg, huang_p_gain_db : as above
@@ -149,11 +151,14 @@ HUANG_SET = ('huang', 'huang_flat')
 
 # ---- polar code (3GPP UCI)
 POLAR_A = 200                   # payload bits per codeword (20 <= A < 360)
-POLAR_E = 432                   # rate-matched codeword length
+POLAR_E = 432                   # rate-matched codeword length (used for the sanity check)
+LINK_E_LIST = [280]             # rerun of E = 280 only (E = 432 results are complete); full list: [432, 280]
+                                # v5: E of the link runs (R = A/E = 0.46 as in v4, and 0.71 for a high-rate
+                                #  MCS where the residual image of Huang et al. matters); one .mat file per E
 POLAR_LIST = 8                  # CA-SCL list size
 
 # ---- experiment 1: estimation accuracy
-RUN_MSE = True
+RUN_MSE = False                 # v5: estimation results are unchanged; run the 256-QAM link only
 MSE_MOD = 16                    # modulation of the data used by the data-aided estimators
 MSE_TRIALS = 300
 MSE_FB_SNR = list(range(0, 41, 2))                          # feedback SNR sweep [dB]
@@ -163,15 +168,17 @@ MSE_GERR_LIST = [round(0.1 * i, 1) for i in range(0, 21)]   # state gain ratio k
 
 # ---- experiment 2: coded link
 RUN_LINK = True
-MOD_LIST = [4, 16, 64]
+MOD_LIST = [256]                # v5: 256-QAM only (4/16/64-QAM results are in two_state_polar_link.mat of v4)
 CHANNELS = ['AWGN', 'Rayleigh']
 EBN0_STEP = 0.5                 # [dB]
 EBN0_RANGE = {                  # (first, last) Eb/N0 per information bit [dB] for (modulation, channel)
     (4, 'AWGN'): (0.0, 5.0), (4, 'Rayleigh'): (2.0, 8.0),
     (16, 'AWGN'): (3.0, 10.0), (16, 'Rayleigh'): (4.0, 12.5),
-    (64, 'AWGN'): (5.5, 14.0), (64, 'Rayleigh'): (8.0, 17.0)}
+    (64, 'AWGN'): (5.5, 14.0), (64, 'Rayleigh'): (8.0, 17.0),
+    (256, 'AWGN', 432): (8.5, 18.0), (256, 'Rayleigh', 432): (11.0, 22.0),       # keys with E: used for that E
+    (256, 'AWGN', 280): (12.0, 20.0), (256, 'Rayleigh', 280): (16.5, 28.0)}    # moved down after the first run
 FB_SNR_LINK = 40.0              # feedback SNR used for estimation in the link
-MAX_FRAMES = {4: 1500, 16: 1000, 64: 700}   # max slots per (modulation, channel):
+MAX_FRAMES = {4: 1500, 16: 1000, 64: 700, 256: 500}   # max slots per (modulation, channel):
                                 #  ~1e5 codewords per point -> BLER down to ~1e-3 with ~100 errors
 MIN_FRAMES = 50                 # every point is decoded over at least this many slots (= I/Q imbalance
                                 #  realizations), even if it reaches TARGET_BLOCK_ERR earlier
@@ -182,7 +189,7 @@ ZERO_STOP_CW = 20000            # a point with 0 block errors after this many co
 RX_GAIN_EQ = True               # receiver knows the end-to-end desired-signal gain per subcarrier
                                 #  (perfect channel estimation); only the image interference remains
 
-LABELS = {'prop': 'Proposed (unknown $\\psi$, $\\kappa$)', 'huang': 'Huang et al. (assumed P, per subcarrier)',
+LABELS = {'prop': 'Proposed (unknown $\\psi$, $\\kappa$)', 'huang': 'Huang et al.',
           'huang_flat': 'Huang et al. (assumed P, flat)', 'ideal': 'No I/Q imbalance', 'uncomp': 'Uncompensated'}
 STYLE = {'prop': 'r-o', 'huang': 'b-s', 'huang_flat': 'g--^', 'ideal': 'k-', 'uncomp': 'c--'}
 N0_UNIT = 4.0 * N / X                        # noise variance per subcarrier of the unit-variance RF noise
@@ -1136,7 +1143,7 @@ def run_link(out_dir, code):
         n_cw = SLOT * k // code.E
         for ch_name in CHANNELS:
             tag = f'{M}QAM_{ch_name}'
-            lo, hi = EBN0_RANGE[(M, ch_name)]
+            lo, hi = EBN0_RANGE.get((M, ch_name, code.E), EBN0_RANGE.get((M, ch_name)))
             ebn0 = np.arange(lo, hi + EBN0_STEP / 2, EBN0_STEP)
             fading = ch_name.lower().startswith('rayleigh')
             S = {s: {key: np.zeros(ebn0.size) for key in
@@ -1180,7 +1187,7 @@ def run_link(out_dir, code):
                             val = val.mean(0)
                             d[f'{key}_pred_{s}_{tag}'] = np.where(val >= floor, val, np.nan)
                 save.update(d)
-                savemat(os.path.join(out_dir, 'two_state_polar_link.mat'), save)
+                savemat(os.path.join(out_dir, f'two_state_polar_link_E{code.E}.mat'), save)
 
             max_frames = MAX_FRAMES[M] if isinstance(MAX_FRAMES, dict) else MAX_FRAMES
             while frames < max_frames:
@@ -1281,7 +1288,7 @@ def run_link(out_dir, code):
                          f'Huang P = {HUANG_P_PHASE_DEG:g} deg / {HUANG_P_GAIN_DB:g} dB', fontsize=8)
             fig.tight_layout()
             for ext in ('png', 'pdf'):
-                fig.savefig(os.path.join(out_dir, f'two_state_polar_link_{tag}.{ext}'), dpi=160)
+                fig.savefig(os.path.join(out_dir, f'two_state_polar_link_{tag}_E{code.E}.{ext}'), dpi=160)
             plt.close(fig)
     return save
 
@@ -1298,7 +1305,10 @@ def main():
     if RUN_MSE:
         run_mse(out_dir)
     if RUN_LINK:
-        run_link(out_dir, code)
+        for E in LINK_E_LIST:
+            code_e = NRPolarUCI(POLAR_A, E, list_size=POLAR_LIST)
+            sanity_checks(code_e)
+            run_link(out_dir, code_e)
     plt.show()
 
 
